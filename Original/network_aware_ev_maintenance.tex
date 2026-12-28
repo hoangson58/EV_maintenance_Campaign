@@ -1,0 +1,622 @@
+\makeatletter
+\def\input@path{{soict-template/}}
+\makeatother
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\renewcommand\UrlFont{\color{blue}\rmfamily}
+\urlstyle{rm}
+\emergencystretch=1.5em
+\hfuzz=0.5pt
+
+\newcommand{\I}{\mathcal I}
+\newcommand{\J}{\mathcal J}
+\newcommand{\M}{\mathcal M}
+\newcommand{\T}{\mathcal T}
+\newcommand{\G}{\mathcal G}
+
+\title{Network-Aware Maintenance Scheduling for Urban Electric-Vehicle Charging Networks}
+\titlerunning{Network-Aware EV Charging Maintenance}
+\author{Son Pham\inst{1} \and Thuy Anh Ta\inst{1}\thanks{Corresponding author.}}
+\authorrunning{S. Pham and T. A. Ta}
+\institute{ORLab, Phenikaa University, Hanoi, Vietnam\\
+\email{sonpvh@utc.edu.vn, anh.tathuy@phenikaa-uni.edu.vn}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Planned maintenance improves charging-station reliability but temporarily removes
+capacity from the network. A maintenance schedule based only on equipment health or
+local utilization can therefore create queues and long detours at nearby stations.
+We formulate a multi-period preventive-maintenance problem for an urban
+electric-vehicle charging network. Given predicted station health, demand, and
+service capacity, the operator chooses when to start each maintenance job subject
+to job windows, durations, crew limits, and local service-coverage requirements.
+During a shutdown, customers probabilistically select among the remaining compatible
+stations according to detour and expected waiting time. Since redirected demand
+changes congestion, choice and waiting time are determined jointly through a fixed
+point. The objective balances maintenance and residual failure risk against lost
+margin, overload, unserved demand, and customer detour. We propose a rolling-horizon
+schedule search that treats the prediction and demand-response pipeline as an
+oracle. A reproducible semi-synthetic study uses observed demand, prices, and
+geography and data-derived service capacity from the UrbanEV dataset for Shenzhen,
+together with explicit scenarios for the unavailable health and repair histories.
+The mean paired cost reduction from network-aware scheduling is 56.0\% relative to
+health-first scheduling. Its incremental advantage over an independent demand-aware
+policy is concentrated in a separate spatial-pattern experiment with clustered
+jobs, where the mean paired saving is 6.9\%; it is negligible for dispersed jobs.
+The framework connects station-level condition predictions to system-level
+maintenance decisions without requiring component-level failure data in the
+optimization model.
+\keywords{Electric-vehicle charging \and Preventive maintenance \and Maintenance
+scheduling \and Customer choice \and Congestion \and UrbanEV}
+\end{abstract}
+
+\section{Introduction}
+
+The usefulness of a public electric-vehicle (EV) charging network depends on more
+than the number of installed plugs. A driver must be able to reach a compatible
+station and successfully initiate charging within an acceptable time. Field studies
+have documented substantial differences between reported uptime and experienced
+functionality. Rempel et al.~\cite{rempel2024reliability}, for example, physically
+tested public fast-charging equipment in the San Francisco Bay Area and found that
+only 73.3\% of the evaluated connectors were functional. Gamage et
+al.~\cite{gamage2024methodology} similarly show that station-level reliability must
+be measured from complete charging visits rather than isolated error codes.
+
+Preventive maintenance can reduce unplanned outages, but it creates a planned
+outage of its own. A power-module inspection may remove one or several plugs; work
+on shared switchgear or communication equipment can require the entire station to
+close. The timing matters. Closing a lightly used station at night may be almost
+costless, while closing the same station during an event or commuter peak can
+overload neighboring facilities. Moreover, the least utilized station is not
+necessarily the safest one to close: it may be the only substitute for another
+congested or geographically isolated location.
+
+Condition monitoring and anomaly detection can identify equipment at elevated
+risk~\cite{izquierdo2022thermal}. Demand-prediction models can estimate future
+charging volume and occupancy at fine temporal and spatial resolutions
+~\cite{qu2024pag,kuang2024piast}. These predictions answer which assets appear
+unhealthy and when demand is likely to be high. They do not determine the best
+network-wide order in which to remove assets from service.
+
+We address this prescriptive decision. A charging-network operator has a set of
+maintenance jobs, each with a release time, deadline, duration, resource
+requirement, and predicted failure risk. At each decision epoch, the operator
+chooses job start times over a rolling horizon. Station capacity is reduced while a
+job is active. Drivers then redistribute among compatible open stations, producing
+new queues, detours, lost demand, and revenue effects.
+
+This interaction distinguishes the problem from independent-machine maintenance.
+The cost of maintaining station $j$ depends on which other stations are available,
+where demand originates, and whether substitute capacity can absorb displaced
+customers. Maintenance decisions are therefore coupled across both space and time.
+We call this the \emph{network effect of maintenance}.
+
+The paper makes four contributions. First, it formulates multi-period EV charging
+maintenance with explicit job windows, durations, crew limits, predicted failure
+risk, and partial or full capacity withdrawal. Second, it embeds customer
+redistribution and endogenous congestion, so a candidate shutdown is evaluated by
+its network-wide service consequences rather than only its local demand. Third, it
+develops a rolling-horizon schedule search that can use any health predictor,
+demand forecast, or congestion simulator as an oracle. Fourth, it conducts a
+transparent UrbanEV experiment that separates real urban operations from synthetic
+health histories and measures the value of network awareness against interpretable
+maintenance rules.
+
+The scope is deliberately compact. We consider one operator and fixed charging
+prices. Technician routing, spare-parts inventory, power flow, strategic competitors,
+and component-level repair physics are excluded. These additions are important but
+would obscure the main question in a short conference paper: when should each
+station be taken offline once the resulting demand diversion is recognized?
+
+\section{Related Literature}
+
+\paragraph{Charging reliability and maintenance.}
+Empirical reliability work demonstrates why maintenance decisions matter. Rempel
+et al.~\cite{rempel2024reliability} evaluate whether public fast chargers complete
+an actual charging attempt and identify failures involving displays, payment,
+communication, initiation, networks, and connectors. Gamage et
+al.~\cite{gamage2024methodology} construct reliability measures from complete
+station visits and show substantial heterogeneity across stations within the same
+network. Such studies motivate operational reliability targets, but do not optimize
+the sequence of planned shutdowns.
+
+Condition-monitoring research supplies potential health inputs. Izquierdo G\'omez
+et al.~\cite{izquierdo2022thermal} learn normal thermal behavior of charging power
+converters and detect anomalous modules that may warrant predictive maintenance.
+Related reliability and anomaly approaches focus on diagnosis, failure modes, or
+health indicators. Our work starts after diagnosis: a health model supplies risk or
+maintenance deadlines, and the optimizer decides when the network can best tolerate
+the required outage.
+
+\paragraph{Maintenance scheduling.}
+Preventive-maintenance scheduling is widely studied for machines, fleets, energy
+assets, and production systems~\cite{dekker1996maintenance,alaswad2017review}.
+Common models trade planned downtime and maintenance resources against deterioration,
+failure risk, and corrective cost. Integrated production--maintenance models further
+recognize that taking a machine offline changes system output
+~\cite{fitouhi2012integrating}. EV charging shares this intertemporal structure, but
+its capacity loss also changes spatial customer choice. The output loss is not fixed:
+some drivers divert to other stations, some wait longer, and some leave the public
+network.
+
+\paragraph{Charging demand and network operations.}
+Charging research has extensively examined station placement, customer allocation,
+pricing, and session scheduling. Choice-aware facility models use distance and
+station attributes to represent demand substitution~\cite{lamontagne2023choice}.
+Congestion-aware pricing redistributes demand between crowded and underused
+stations~\cite{kazemtarghi2024pricing}, while city-scale recommendation models guide
+users toward feasible alternatives~\cite{nie2023recommendation}. Urban demand
+prediction increasingly uses temporal attention and spatial graphs
+~\cite{qu2024pag,kuang2024piast}. We use the same spatial substitution mechanism for
+a different control: temporarily withdrawing capacity for maintenance.
+
+\paragraph{Research gap.}
+The adjacent streams provide health signals, maintenance models, demand forecasts,
+and station-choice responses, but usually treat them separately. Our central
+contribution is their prescriptive connection. Unlike predictive maintenance, we do
+not propose a new fault classifier. Unlike charging scheduling, we do not schedule
+individual EV sessions. Unlike facility planning, station closures are temporary
+and linked by job deadlines. The decision is a network-level maintenance calendar
+that anticipates customer redistribution.
+
+\section{System and Prediction Interface}
+
+Let $\J$ be the set of charging stations, $\M$ the set of maintenance jobs,
+$\I$ the set of customer segments, and $\T=\{1,\ldots,H\}$ the set of planning
+periods, where $H$ is the planning-horizon length. Each job $m\in\M$ belongs to
+station $j(m)$, has release period $R_m$, latest feasible start period $D_m$,
+duration $L_m$ (in periods), and technician requirement $a_m$. Thus its admissible
+start set is $\T_m=\{R_m,\ldots,D_m\}$, and
+$\M_j=\{m\in\M:j(m)=j\}$ denotes the jobs assigned to station $j$. A job can
+represent maintenance of a plug
+group or a shared station component. Parameter $\phi_m\in(0,1]$ is the fraction of
+station capacity unavailable while the job is active; $\phi_m=1$ represents a full
+shutdown.
+
+Each customer segment $i\in\I$ represents an origin zone, connector compatibility, and
+charging urgency. Segment $i$ considers stations in $A_{it}\subseteq\J$, determined
+by range, connector, and maximum detour. Distance is $d_{ij}$ and fixed retail
+price is $p_{jt}$. Prices are inputs because the paper optimizes maintenance only.
+
+A demand predictor supplies a finite scenario set $\Omega$ with probabilities
+$\pi_\omega\geq0$, where $\sum_{\omega\in\Omega}\pi_\omega=1$.
+For each $i,t,\omega$, it provides request volume $\lambda_{it\omega}$ and mean
+energy $e_{it\omega}$. For station $j$, it provides nominal service capacity
+$K_{jt\omega}$ (in kWh per period) and baseline waiting time
+$\bar w_{jt\omega}$. Scenarios may also represent station outages not controlled
+by the maintenance schedule. Throughout, $i\in\I$, $j\in\J$, $m\in\M$,
+$t\in\T$, and $\omega\in\Omega$ index segments, stations, jobs, periods, and
+scenarios, respectively; omitted index qualifiers follow this convention.
+
+A condition model supplies the period-specific probability
+$r_{mt\omega}^{\mathrm{pre}}$ of a preventable failure during period $t$ if job $m$
+has not yet been completed, the corresponding post-service probability
+$r_{mt\omega}^{\mathrm{post}}$, and corrective cost
+$C^F_{m\omega}$.
+These predictions may come from telemetry, inspections, anomaly scores, or a
+parametric degradation model. The optimization requires calibrated risk scores,
+not the internal structure of the predictor.
+
+The separation between prediction and prescription is important. It allows a
+simple Weibull hazard model, a learned anomaly detector, or engineering deadlines
+to feed the same scheduler. Forecast accuracy and decision quality can consequently
+be evaluated separately.
+
+\section{Network-Aware Maintenance Model}
+
+\subsection{Maintenance schedule and capacity}
+
+Binary variable $x_{mt}$ equals one if job $m$ starts in period $t$. Every required
+job starts once within its admissible window:
+\begin{equation}
+\sum_{t\in\T_m}x_{mt}=1,\qquad m\in\M.
+\label{eq:start}
+\end{equation}
+Binary job-activity variable $z_{mt}$ is derived as
+\begin{equation}
+z_{mt}=\sum_{\tau=\max\{R_m,t-L_m+1\}}^{\min\{t,D_m\}}x_{m\tau},
+\qquad m\in\M, t\in\T.
+\label{eq:active}
+\end{equation}
+All sums whose upper limit is below their lower limit are defined as zero. Crew
+capacity $B_t$, measured in the same technician-resource units as $a_m$, imposes
+\begin{equation}
+\sum_{m\in\M}a_m z_{mt}\le B_t,\qquad t\in\T.
+\label{eq:crew}
+\end{equation}
+
+Available station capacity is
+\begin{equation}
+\widetilde K_{jt\omega}(x)=K_{jt\omega}
+\left(1-\sum_{m\in\M_j}\phi_m z_{mt}\right),
+\qquad j\in\J,\ t\in\T,\ \omega\in\Omega,
+\label{eq:capacity}
+\end{equation}
+Simultaneous jobs cannot withdraw more than a station's full capacity:
+\begin{equation}
+\sum_{m\in\M_j}\phi_m z_{mt}\leq 1,
+\qquad j\in\J,\ t\in\T.
+\label{eq:withdrawal}
+\end{equation}
+When multiple components can be maintained concurrently,
+\eqref{eq:capacity} may instead subtract their absolute plug or power capacity.
+
+To avoid removing all substitute capacity in one neighborhood, let $\G$ be the set
+of service areas, $N_g\subseteq\J$ the stations serving area $g\in\G$, and
+$\underline K_{gt}$ a minimum coverage level in kWh per period. We require
+\begin{equation}
+\sum_{j\in N_g}\widetilde K_{jt\omega}(x)
+\geq \underline K_{gt},\qquad g\in\G,\ t\in\T,\ \omega\in\Omega.
+\label{eq:coverage}
+\end{equation}
+This is an operational safeguard; customer-choice costs still distinguish two
+schedules with equal aggregate coverage.
+
+\subsection{Completion and residual failure risk}
+
+Let $v_{mt}$ equal one if job $m$ has finished before period $t$:
+\begin{equation}
+v_{mt}=\sum_{\tau=R_m}^{\min\{D_m,t-L_m\}}x_{m\tau},
+\qquad m\in\M,\ t\in\T.
+\label{eq:complete}
+\end{equation}
+The period-specific residual failure probability becomes
+\begin{equation}
+r_{mt\omega}(x)=r_{mt\omega}^{\mathrm{pre}}(1-v_{mt})
++r_{mt\omega}^{\mathrm{post}}v_{mt},
+\qquad m\in\M,\ t\in\T,\ \omega\in\Omega.
+\label{eq:risk}
+\end{equation}
+Thus early maintenance reduces risk sooner but may remove capacity during a busy
+period. Equation~\eqref{eq:risk} is intentionally modular: a decision-dependent
+degradation simulator can replace it in the solution oracle.
+
+The risk term represents failures that maintenance can prevent. Exogenous failures
+unrelated to the scheduled job belong in the capacity scenarios and remain after
+maintenance. Keeping these sources separate avoids crediting preventive work with
+eliminating every outage.
+
+\subsection{Customer redistribution and congestion}
+
+For a schedule $x$, systematic utility of station $j$ for segment $i$ is
+\begin{equation}
+V_{ijt\omega}(x)=b_{ij}-\alpha_i p_{jt}
+-\beta_i^d d_{ij}-\beta_i^w w_{jt\omega}(x),
+\label{eq:utility}
+\end{equation}
+where $b_{ij}$ captures persistent station preference and nonnegative $\alpha_i$,
+$\beta_i^d$, and $\beta_i^w$ are utility coefficients scaled to the units of price,
+distance, and waiting time, respectively. With
+outside-option utility $V_{i0t\omega}$, the choice probability for $j\in A_{it}$ is
+\begin{equation}
+P_{ijt\omega}(x)=
+\frac{\mathbf 1\{\widetilde K_{jt\omega}(x)>0\}\exp(V_{ijt\omega}(x))}
+{\exp(V_{i0t\omega})+
+\sum_{k\in A_{it}}\mathbf 1\{\widetilde K_{kt\omega}(x)>0\}
+\exp(V_{ikt\omega}(x))}.
+\label{eq:choice}
+\end{equation}
+We set $P_{ijt\omega}(x)=0$ for $j\notin A_{it}$. Here,
+$\mathbf 1\{\cdot\}$ is the indicator function.
+
+Expected served energy is
+\begin{equation}
+E_{jt\omega}(x)=\sum_{i:j\in A_{it}}e_{it\omega}
+\lambda_{it\omega}P_{ijt\omega}(x),
+\qquad j\in\J,\ t\in\T,\ \omega\in\Omega.
+\label{eq:energy}
+\end{equation}
+Waiting time responds to redistributed demand, where $\theta_j\geq0$ converts
+energy in excess of service capacity into additional waiting time:
+\begin{equation}
+w_{jt\omega}(x)=\bar w_{jt\omega}
++\theta_j\left[E_{jt\omega}(x)-\widetilde K_{jt\omega}(x)\right]_+,
+\qquad j\in\J,\ t\in\T,\ \omega\in\Omega.
+\label{eq:wait}
+\end{equation}
+For any scalar $u$, $[u]_+=\max\{u,0\}$. Thus $\theta_j$ has units of waiting
+time per excess kWh in a planning period.
+Equations~\eqref{eq:choice}--\eqref{eq:wait} form a fixed point. For each candidate
+schedule and scenario, we apply damped iteration until a prescribed tolerance or
+iteration limit is reached. The implementation initializes waiting at zero and uses
+12 iterations with damping weight 0.45 on the newly computed congestion term; the
+result is therefore a numerical fixed-point approximation. A discrete-choice or
+queueing simulator may replace the
+logit and piecewise-linear delay without changing the scheduling decisions.
+
+The outside-option energy is
+\begin{equation}
+E^0_{t\omega}(x)=\sum_i e_{it\omega}\lambda_{it\omega}
+\left(1-\sum_{j\in A_{it}}P_{ijt\omega}(x)\right),
+\qquad t\in\T,\ \omega\in\Omega.
+\label{eq:unserved}
+\end{equation}
+It captures postponed, home, or competing-network charging. Within the single-firm
+study it is treated as public-network demand not served by the modeled operator.
+
+\subsection{Objective}
+
+Let $C^M_{mt}$ be planned maintenance cost, potentially higher for night or weekend
+work, and let $c_{jt\omega}$ be the operator's marginal energy cost. Nonnegative
+weights $\kappa$, $\psi$, and $\chi$ monetize overload, unserved energy, and
+customer detour, respectively. For each schedule, the choice--congestion oracle
+returns the deterministic response functions $P(x)$, $E(x)$, $w(x)$, and $E^0(x)$
+under every scenario. The network-aware problem minimizes
+\begin{align}
+\min_x\quad
+&\sum_{m\in\M}\sum_{t\in\T_m}C^M_{mt}x_{mt}
++\sum_{\omega\in\Omega}\pi_\omega
+  \sum_{m\in\M}\sum_{t\in\T}C^F_{m\omega}r_{mt\omega}(x)
+\nonumber\\
+&+\sum_{\omega\in\Omega}\pi_\omega\Bigg[
+\kappa\sum_{j\in\J}\sum_{t\in\T}
+\left(E_{jt\omega}(x)-\widetilde K_{jt\omega}(x)\right)_+
++\psi\sum_{t\in\T} E^0_{t\omega}(x)
+\nonumber\\
+&\hspace{10mm}
++\chi\sum_{i\in\I}\sum_{t\in\T}\sum_{j\in A_{it}}
+d_{ij}e_{it\omega}\lambda_{it\omega}P_{ijt\omega}(x)
+\nonumber\\
+&\hspace{10mm}-\sum_{j\in\J}\sum_{t\in\T}
+(p_{jt}-c_{jt\omega})E_{jt\omega}(x)
+\Bigg]
+\label{eq:objective}\\
+\text{s.t.}\quad
+&\eqref{eq:start},\eqref{eq:active},\eqref{eq:crew},
+\eqref{eq:capacity},\eqref{eq:withdrawal},\nonumber\\
+&\eqref{eq:coverage},\nonumber\\
+&x_{mt}\in\{0,1\},\qquad m\in\M,\ t\in\T_m.
+\nonumber
+\end{align}
+The five operational components are residual failure risk, overload, unserved
+demand, customer detour, and the negative of contribution margin. Their values are
+reported separately even when weights are used for optimization.
+
+Problem~\eqref{eq:objective} is nonlinear and combinatorial. A job's timing changes
+the available choice set, which redistributes demand and changes congestion at many
+stations. Even if all maintenance costs are separable, service costs are not.
+
+\section{Rolling-Horizon Schedule Search}
+
+A citywide hourly formulation may contain hundreds of jobs and many demand
+scenarios. We therefore use a feasible schedule search around interpretable
+initializations. The health predictor, demand predictor, choice model, and congestion
+calculation form an objective oracle.
+
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{0.92\textwidth}
+\textbf{Network-aware maintenance search}\par
+1. Predict demand, capacity, and job-specific failure risk over the next $H$
+periods; identify jobs whose windows intersect the horizon.\par
+2. Construct feasible initial schedules using calendar order, health-first order,
+and lowest-local-demand insertion.\par
+3. For each scheduled job, evaluate moving its start to every feasible period
+using cached local demand, nearby spare capacity, and detour costs.\par
+4. In the search surrogate, add a proximity-weighted penalty when nearby jobs
+overlap; evaluate job moves and accept the best feasible surrogate-improving move.\par
+5. Repeat the move neighborhood until a complete pass produces no improvement or
+a prescribed pass or time limit is reached. Retain the best initialization.\par
+6. Freeze jobs that must start now, observe completed work and new station states,
+shift the horizon, and reoptimize unscheduled jobs.
+\end{minipage}}
+\caption{Rolling-horizon solution procedure. Feasibility checks for job windows,
+crew capacity, station capacity, and local coverage precede costly demand-response
+evaluation.}
+\label{fig:algorithm}
+\end{figure}
+
+Each accepted move decreases the bounded search surrogate, and the set of feasible
+start-time assignments is finite. Without an early pass or time limit, the method
+therefore terminates at a local optimum of the surrogate with respect to the move
+neighborhood. The reported implementation caps the search at two complete passes,
+so its output need not be locally optimal. Multiple initializations reduce
+sensitivity to local solutions. We do not claim a global optimality guarantee.
+
+Practical accelerations include screening time periods that violate coverage and
+using a fast disruption surrogate during schedule search. The final schedules are
+always evaluated with the full choice--congestion fixed point. This separation keeps
+optimization tractable without replacing the behavioral evaluation by its surrogate.
+The rolling horizon also permits emergency correction: if a station fails or a job
+runs longer than expected, its realized capacity is fixed and remaining jobs are
+rescheduled.
+
+\section{UrbanEV Computational Study}
+
+\subsection{Data and reproducible instance construction}
+
+UrbanEV contains 4,344 consecutive hourly timestamps for 275 Shenzhen traffic
+analysis zones from September 2022 through February 2023
+~\cite{li2025urbanev}. Processed metadata describe 1,362 stations and 17,532
+charging piles. We use all pre-February observations to construct a zone-specific
+hour-of-week demand forecast and evaluate schedules on the 672 realized February
+hours. The hour-of-week forecast has MAE and RMSE of 82.8 and 313.6 kWh per
+zone-hour; aggregate absolute
+error is 33.6\% of realized February energy. A zone's service envelope is the larger
+of its pre-February 95th-percentile hourly volume, 1.25 times mean volume, and 5 kWh.
+
+The temporal data are zonal and contain neither customer origins nor maintenance
+histories. We therefore treat each zone as a maintainable capacity block and its
+observed volume as demand originating from that zone. Each segment considers its
+home zone and up to five alternatives within 10 km. Choice utility uses home-zone
+constant 4, distance scale 3 km, outside utility $-2.5$, and congestion coefficient
+2; twelve damped iterations approximate the fixed point. These declared parameters make
+diversion local and preserve strong historical preference while allowing shutdowns
+to redirect demand.
+
+Every central instance contains 40 four-hour full-withdrawal jobs, ten in each
+seven-day window, and two available crews. Jobs form spatial clusters to represent a
+maintenance campaign involving related or geographically proximate assets.
+Simulated latent health scores are beta-distributed with a utilization adjustment;
+noisy predicted scores have correlation 0.7 with the standardized simulated latent
+scores. Twelve common seeds, numbered 0--11, are used in the central comparison. A
+separate spatial-pattern experiment uses ten independently generated common seeds,
+numbered 2000--2009, to compare clustered jobs with uniformly dispersed jobs. Thus
+its clustered instances are not the same instances as those in the central comparison.
+
+The evaluation cost, in RMB, is corrective cost plus lost observed contribution
+margin, 2 RMB per incremental outside-option kWh, 1 RMB per incremental overload
+kWh, and 0.03 RMB per incremental kWh-km. Corrective maintenance costs 1,800 RMB per
+expected failure. Failure exposure grows with the simulated latent health score and time until
+maintenance. All service quantities are increments relative to the same February
+simulation with no planned shutdown. Fixed planned-maintenance cost is identical
+across policies and omitted. Source code, the four UrbanEV input files used in the
+study, raw results, configuration, and seeds are included in the public
+reproducibility repository.
+
+\subsection{Policies}
+
+Table~\ref{tab:policies} defines the five implemented policies. All receive identical job
+windows, crew resources, capacity, and predicted information.
+
+\begin{table}[t]
+\centering
+\caption{Maintenance policies. In the zone-level experiment, local demand is demand
+originally assigned to the maintained capacity block; network-aware evaluation additionally accounts for displaced
+demand, remaining substitute capacity, congestion, detour, and lost demand.}
+\label{tab:policies}
+\small
+\begin{tabularx}{\textwidth}{l|c|c|X}
+\toprule
+Policy & Health & Network response & Scheduling rule\\
+\midrule
+Calendar & No & No & Earliest fixed feasible start\\
+Health-first & Yes & No & Highest predicted risk first\\
+Low-demand & No & Local only & Lowest predicted local demand\\
+Independent & Yes & Local only & Risk and local downtime cost\\
+Network-aware & Yes & Full & Proposed rolling search\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Main results}
+
+Table~\ref{tab:mainresults} reports means over the 12 paired central instances.
+Calendar and health-first rules concentrate work at the beginning of each weekly
+window and impose the greatest disruption. Health-first attains the smallest
+expected failure count under the simulated latent health process, 0.073, but its
+total cost is the largest because clustered
+early shutdowns increase lost margin and outside-option energy. Low-demand timing
+reduces disruption substantially but delays risky jobs, increasing expected failures
+to 0.844.
+
+\begin{table}[t]
+\centering
+\caption{February backtest for the central clustered-job setting. Cost and lost
+margin are thousand RMB; unserved and overload are incremental MWh; detour is
+thousand kWh-km. Values are means over 12 common health/job seeds. Lower is better.}
+\label{tab:mainresults}
+\small
+\begin{tabular}{l|rrrrrr}
+\toprule
+Policy & Cost & Fail. & Margin & Unserved & Overload & Detour\\
+\midrule
+Calendar & 73.79 & 0.088 & 19.67 & 18.38 & 14.87 & 77.46\\
+Health-first & 87.57 & \textbf{0.073} & 25.48 & 22.14 & 15.22 & 81.60\\
+Low-demand & 36.18 & 0.844 & 7.25 & 9.53 & \textbf{6.85} & \textbf{50.16}\\
+Independent & 33.57 & 0.166 & 6.97 & 8.64 & 7.46 & 52.10\\
+Network-aware & \textbf{32.37} & 0.222 & \textbf{6.64} & \textbf{8.22} & 7.31 & 52.58\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Network-aware scheduling has the lowest mean total cost. Relative to health-first,
+its mean paired percentage cost reduction is 56.0\%, and it wins in all 12
+instances; the mean absolute
+difference is $-55.20$ thousand RMB with a normal paired 95\% interval
+$[-79.08,-31.32]$. It also improves on low-demand by 11.0\% on average and wins in
+all instances. This shows that neither health nor demand alone is sufficient.
+
+The incremental value beyond independent-station optimization is smaller. The
+network-aware schedule lowers mean cost by 1.20 thousand RMB (2.9\% average paired
+reduction) and wins in nine of 12 instances, but the interval
+$[-4.33,1.93]$ thousand RMB contains zero. Thus the central experiment supports
+demand-aware scheduling strongly, but by itself does not establish a precise
+network-interaction effect. Figure~\ref{fig:policycost} summarizes the mean costs
+and their seed-level uncertainty.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/policy_cost.pdf}
+\caption{Mean total evaluation cost in the central experiment. Error bars are
+descriptive normal-approximation 95\% intervals over health/job seeds; policy
+comparisons use paired seeds.}
+\label{fig:policycost}
+\end{figure}
+
+\subsection{When does network awareness matter?}
+
+The separate spatial-pattern experiment in Fig.~\ref{fig:pattern} isolates the
+spatial mechanism using independently generated seeds 2000--2009. For its clustered jobs,
+network-aware scheduling saves 6.9\% relative to independent optimization on
+average, wins in eight of ten paired instances, and reduces cost by 1.70 thousand
+RMB with a descriptive normal-approximation 95\% interval $[-3.18,-0.23]$. For
+dispersed jobs the corresponding reduction
+is only 1.0\%; the absolute interval $[-0.36,0.01]$ thousand RMB includes zero.
+The result identifies a boundary rather than a universal advantage: joint scheduling
+is useful when maintenance jobs compete for the same substitute stations.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/network_value_pattern.pdf}
+\caption{Paired saving of network-aware over independent-station scheduling under
+clustered and dispersed job locations. Error bars are descriptive
+normal-approximation 95\% seed intervals.}
+\label{fig:pattern}
+\end{figure}
+
+Crew sensitivity reinforces this interpretation. With one crew, jobs cannot overlap
+and the network-aware and independent schedules are identical. With two or three
+crews, overlapping shutdowns become possible and the proximity term changes the
+schedule. Across the smaller $3\times3$ crew/health-information grid, the effect of
+health-score correlation on total cost is not monotone; disruption costs dominate
+the comparatively small corrective-risk component. More health seeds and calibrated
+failure costs are required before drawing a ranking-accuracy conclusion.
+
+\subsection{Validity and limitations}
+
+The largest limitation is the absence of observed maintenance and failure histories
+in UrbanEV. The experiments establish algorithmic implications conditional on the
+declared risks and costs, but cannot estimate the actual failure reduction from
+maintaining a Shenzhen station. External telemetry and operator work orders would
+be required for such a claim. Normal-approximation seed intervals are descriptive
+with only 12 or
+10 instances and should not be interpreted as population-level causal intervals.
+
+The zonal representation suppresses component-level dependencies, and the choice
+model approximates rather than observes customer diversion. Capacity is an empirical
+throughput envelope rather than an engineering power limit. Finally, technician
+travel and spare parts are omitted. These limitations make the magnitude
+illustrative, while paired policy comparisons remain reproducible under the common
+simulation environment.
+
+\section{Conclusion}
+
+This paper proposes a network-aware approach to scheduling planned maintenance in
+urban EV charging networks. Given demand and health predictions, the operator
+selects job start times subject to windows, durations, crew resources, and service
+coverage. Each planned capacity withdrawal changes customer station choice and can
+create congestion, detour, or lost demand elsewhere; these effects are evaluated
+through a choice--waiting fixed point. A rolling-horizon schedule search makes
+the approach compatible with black-box prediction and response models.
+
+In the UrbanEV backtest, balancing health and demand reduces cost sharply relative
+to health-first and low-demand rules. Joint network scheduling provides a further
+6.9\% paired saving over independent-station scheduling for clustered maintenance
+jobs, but only 1.0\% for dispersed jobs. Network awareness is therefore not
+universally valuable; it matters when planned outages compete for the same substitute
+capacity. Real Shenzhen demand, capacity, and geography are combined with transparent
+health and repair scenarios because the dataset has no maintenance history. This
+separation keeps the empirical claims conditional and reproducible while converting
+asset-level risk predictions into a system-level sequence of capacity outages.
+
+\bibliographystyle{soict-template/splncs04}
+\bibliography{network_aware_ev_maintenance}
+\end{document}

@@ -1,0 +1,458 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{booktabs,array,tabularx,enumitem,xcolor,parskip}
+\usepackage[colorlinks,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\setlist{nosep,leftmargin=*}
+\setlength{\emergencystretch}{2em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newtheoremstyle{draft}{\topsep}{\topsep}{\normalfont}{}{\bfseries}{.}{ }{}
+\theoremstyle{draft}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{remark}{Remark}
+% Sets keep the names used in the SOICT paper.
+\newcommand{\I}{\mathcal I}
+\newcommand{\J}{\mathcal J}
+\newcommand{\M}{\mathcal M}
+\newcommand{\T}{\mathcal T}
+\newcommand{\Lk}{\mathcal L}
+\newcommand{\X}{\mathcal X}
+\newcommand{\sh}{\hat\sigma}
+\newcommand{\eh}{\hat\eta}
+\newcommand{\lh}{\hat\ell}
+\title{Coordinating Maintenance in EV Charging Networks: When Does It Pay, and How Much Information Is Enough?}
+\date{25 December 2026}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{In brief.}
+\begin{itemize}
+\item The original paper left one question open: with \emph{how much} information, is it worth coordinating closures of neighbouring stations?
+\item We replace the fixed point by a unique equilibrium, and the heuristic search by an MILP on precomputed cost tables. The planning rules we compare differ
+only in one coefficient, the penalty $\gamma$ on overlapping jobs.
+\item In the data, coordination pays when jobs are dense or clustered and there are several crews. One number per pair of jobs is usually
+enough; a full table over time does not improve on it.
+\end{itemize}
+
+\section{Starting point: the original model}\label{sec:soict}
+
+Notation is as in \cite{soict}: stations $\J$, customer segments $\I$, jobs $\M$, periods $\T=\{1,\dots,H\}$, and scenarios $\Omega$ with probabilities $\pi_\omega$. Job $m\in\M$ at station $j(m)$ has
+admissible starts $\T_m\subseteq\T$, lasts $L_m$ periods, uses $a_m$ technicians and removes a fraction $\phi_m$ of the station's capacity. Let $x_{mt}=1$ if job $m$ starts in period $t$, and let
+$z_{mt}=\sum_{\tau\in\T_m:\,t-L_m<\tau\le t}x_{m\tau}$ indicate that it is active in $t$. Remaining capacity is
+\begin{equation}
+\widetilde K_{jt\omega}(x)=K_{jt\omega}\Big(1-\sum_{m:j(m)=j}\phi_mz_{mt}\Big).
+\label{eq:cap}
+\end{equation}
+The set $\X$ of feasible schedules contains all binary $x$ that satisfy, for all relevant indices,
+\begin{equation}
+\sum_{t\in\T_m}x_{mt}=1,\quad \sum_{m}a_mz_{mt}\le B_t,\quad \sum_{m:j(m)=j}\phi_mz_{mt}\le1,\quad
+\sum_{j\in N_g}\widetilde K_{jt\omega}(x)\ge\underline K_{gt}.
+\label{eq:feas}
+\end{equation}
+In order: each job is done once, crews are limited, no station loses more than its capacity, and each service area $g$ keeps a minimum coverage.
+
+Customers of segment $i$ choose among the stations $A_{it}$ by a logit model in which waiting time depends on the load:
+\begin{equation}
+V_{ijt\omega}=b_{ij}-\alpha_ip_{jt}-\beta^d_id_{ij}-\beta^w_iw_{jt\omega},\qquad
+w_{jt\omega}=\bar w_{jt\omega}+\theta_j\big[E_{jt\omega}-\widetilde K_{jt\omega}\big]_+ .
+\label{eq:oldwait}
+\end{equation}
+Load determines waiting and waiting determines load, so \eqref{eq:oldwait} is a fixed point, approximated by damped iteration. The objective adds maintenance cost $C^M_{mt}$, residual failure risk,
+overload, unserved energy and detour, and subtracts margin. The schedule comes from a local search on a surrogate that penalises nearby overlapping jobs; this penalty is set heuristically.
+
+\textbf{Why do interactions matter?} Consider two maintenance jobs at nearby stations A and B, each done in the morning or in the evening. The numbers below are invented for illustration.
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Morning & Evening \\
+\midrule
+Cost of closing A alone & 10 & 14 \\
+Cost of closing B alone & 10 & 13 \\
+Extra cost of closing both together & $+8$ & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Closing both in the morning costs $10+10+8=28$, because customers of one station can no longer move to the other. The extra $+8$ is the \emph{interaction}.
+\begin{itemize}
+\item A planner who ignores the interaction believes that closing both in the morning costs only 20, chooses that schedule, and actually pays 28.
+\item A planner who accounts for it closes A in the morning and B in the evening, at a cost of $10+13=23$.
+\end{itemize}
+When the stations are far apart, the interaction is close to zero and both planners reach the same schedule. This helps explain why, in the original paper, accounting for the network clearly pays for clustered jobs but makes almost no difference for dispersed ones. This note asks when
+interactions need to be considered, and in how much detail.
+
+\textbf{What changes here?} The set $\X$, the scenarios and the cost structure stay the same. Three things change:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+ & SOICT paper & This note \\
+\midrule
+Customer response & fixed point \eqref{eq:oldwait}, overload allowed & unique equilibrium, hard capacity (Section~\ref{sec:oracle}) \\
+Effect between jobs in the search & heuristic penalty based on distance & interaction computed from the response model itself (Section~\ref{sec:cost}) \\
+Solution method & local search, no optimality guarantee & MILP (Section~\ref{sec:milp}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Customer response with hard capacity}\label{sec:oracle}
+
+Fix a period $t$ and a scenario $\omega$, and drop both indices. Let $D_i=e_i\lambda_i$ be the energy demanded by segment $i$, let $k_j\ge0$ be the remaining capacity of station $j$, that is $\widetilde K_j(x)$, and let
+\[
+u_{ij}=b_{ij}-\alpha_ip_j-\beta^d_id_{ij}-\beta^w_i\bar w_j,\qquad u_{i0}=V_{i0}
+\]
+be the utilities without congestion. Assume $\beta^w_i>0$, and omit segments with $D_i=0$. A fully closed station ($k_j=0$) is removed from the choice sets, as in the original paper.
+
+\textbf{Idea.} When more customers want a station than it can serve, the station becomes less attractive (for instance because of waiting), so some customers move to another station or leave the network. The original paper simulates this process by iteration. Here we look directly for the final state, under the condition
+that no station serves more than its capacity.
+
+\textbf{Equilibrium.} Let $f_{ij}$ be the energy of segment $i$ served at station $j$, $f_{i0}$ the energy leaving the network, and $q_j\ge0$ the \emph{equivalent waiting} at station $j$: how much less attractive the station must become, in units of waiting time, for the demand that wants to go there not to exceed capacity. Customers still choose by the original logit model, with
+effective waiting time $w_j=\bar w_j+q_j$, where $\bar w_j$ is the ordinary waiting time:
+\begin{equation}
+f_{ij}=D_iP_{ij},\qquad P_{ij}=\frac{e^{u_{ij}-\beta^w_iq_j}}{Z_i(q)},\qquad
+Z_i(q)=e^{u_{i0}}+\sum_{l\in A_i}e^{u_{il}-\beta^w_iq_l}.
+\label{eq:logit}
+\end{equation}
+The energy leaving is $f_{i0}=D_ie^{u_{i0}}/Z_i(q)$. The value $q_j$ must be just enough to keep demand within capacity:
+\begin{equation}
+\sum_{i:j\in A_i}f_{ij}\le k_j,\qquad q_j\Big(k_j-\sum_{i:j\in A_i}f_{ij}\Big)=0\qquad(j\in\J).
+\label{eq:comp}
+\end{equation}
+The second condition says that a station with room has $q_j=0$, and that a station with $q_j>0$ is full, that is, it serves exactly $k_j$. No station ever serves more than $k_j$: the excess customers have gone elsewhere and do not queue to be served later. Unlike in the original paper, $q_j$ does not grow with a fixed slope $\theta_j$; it rises until demand fits the capacity.
+
+Note that $q_j$ is not a measured waiting time, nor does it come from a queueing simulation. It is the shadow price of capacity expressed in units of waiting time, and it lumps together everything that turns customers away from a full station.
+
+\textbf{A small example.} One segment needs 100 kWh and has two stations A and B, with $u_A=2$, $u_B=1$, $u_0=0$, $\beta^w=1$.
+\begin{center}\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+ & Station A & Station B & Leaving & Equivalent waiting \\
+\midrule
+No capacity limit & 66.5 & 24.5 & 9.0 & $q_A=q_B=0$ \\
+$k_A=40$, $k_B=50$ & 40.0 & 43.9 & 16.1 & $q_A\approx1.09$, $q_B=0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The value $q_A$ rises until exactly 40 kWh still wants to go to A. The rest moves to B or leaves.
+
+\emph{The calculation.} We have $e^{u_A}=e^2\approx7.389$, $e^{u_B}=e^1\approx2.718$ and $e^{u_0}=1$.
+\begin{enumerate}
+\item \emph{With $q_A=q_B=0$:} $Z=7.389+2.718+1=11.107$, so $100\times7.389/11.107\approx66.5$ kWh wants to go to A. This exceeds $k_A=40$, so $q_A>0$ is needed, and by \eqref{eq:comp} station A is full.
+\item \emph{Finding $q_A$:} suppose for now that B has room, so $q_B=0$. Let $a=e^{2-q_A}$. Station A serves exactly 40 kWh when
+\[
+100\cdot\frac{a}{a+2.718+1}=40
+\ \Longrightarrow\ a=\frac{0.4}{0.6}\times3.718\approx2.479
+\ \Longrightarrow\ q_A=2-\ln2.479\approx1.09 .
+\]
+\item \emph{Checking B:} now $Z=2.479+3.718=6.197$, so B receives $100\times2.718/6.197\approx43.9\le50$. The assumption $q_B=0$ was right. The energy leaving is $100/6.197\approx16.1$.
+\end{enumerate}
+
+\textbf{As an optimisation problem.} This equilibrium is the solution of the following problem of dividing up the energy:
+\begin{equation}
+\begin{aligned}
+\Phi(k)=\max_{f\ge0}\ &\sum_{i\in\I}\frac1{\beta^w_i}\Big[\underbrace{\sum_{j\in A_i}u_{ij}f_{ij}+u_{i0}f_{i0}}_{\text{favours preferred stations}}
+\ \underbrace{-\sum_{j\in A_i}f_{ij}\ln\tfrac{f_{ij}}{D_i}-f_{i0}\ln\tfrac{f_{i0}}{D_i}}_{\text{entropy: spreads customers}}\Big]\\
+\text{s.t. }&\sum_{j\in A_i}f_{ij}+f_{i0}=D_i\ \ (i\in\I),\qquad \sum_{i:j\in A_i}f_{ij}\le k_j\ \ (j\in\J).
+\end{aligned}
+\label{eq:primal}
+\end{equation}
+This problem replaces the fixed-point iteration \eqref{eq:oldwait} of the original paper, that is, the step that works out where customers go once the maintenance schedule is known.
+
+With the first part alone, a whole segment would go to its most attractive station that still has room. The entropy part is larger when customers spread over several options, and it is what produces the logit shares \eqref{eq:logit}. The factor $1/\beta^w_i$ puts the benefit of all segments in the same unit, waiting time.
+The first constraint accounts for every customer. The second is the capacity limit, and its multiplier is exactly $q_j$. So the optimality conditions of \eqref{eq:primal} are \eqref{eq:logit}--\eqref{eq:comp}.
+
+\textbf{Computation.} Instead of all the $f_{ij}$, it is enough to find one number $q_j$ per station from the dual problem
+\begin{equation}
+\Phi(k)=\min_{q\ge0}\ \sum_{i\in\I}\frac{D_i}{\beta^w_i}\ln Z_i(q)+\sum_{j\in\J}q_jk_j .
+\label{eq:dual}
+\end{equation}
+Its derivative in $q_j$ is $k_j-\sum_if_{ij}$, the unused capacity. The algorithm therefore raises $q_j$ while demand exceeds capacity and lowers it (not below zero) when there is room. Given $q$, \eqref{eq:logit} gives $f$ at once.
+
+We call $\Phi$ customer \emph{welfare}. It measures overall satisfaction, in waiting time multiplied by energy, and is not money; money costs are defined in Section~\ref{sec:cost}. In the example, the capacity limits lower $\Phi$ from about 241 to 226.
+
+\section{Cost of a set of active jobs}\label{sec:cost}
+
+Let $F_{t\omega}(S)$ be the service cost in period $t$ and scenario $\omega$ when the jobs $S\subseteq\M$ are active, relative to no active job (superscript $^0$). Drop $t,\omega$ and let $E_j=\sum_if_{ij}$, $E_{\rm out}=\sum_if_{i0}$ and
+$R=\sum_{i,j}d_{ij}f_{ij}$. Following the original objective,
+\begin{equation}
+F(S)=\sum_j(p_j-c_j)(E_j^0-E_j)+\psi\,(E_{\rm out}-E^0_{\rm out})+\kappa\sum_j\big(q_jE_j-q^0_jE^0_j\big)+\chi\,(R-R^0).
+\label{eq:money}
+\end{equation}
+The terms are lost margin, customers leaving, equivalent waiting and detour. Here $c_j$ is the marginal energy cost and $\psi,\kappa,\chi$ are weights as in the original paper. The waiting term replaces the overload term, because overload can no longer occur. If a planning period
+contains several hours, $F$ is the sum over those hours.
+
+\textbf{Second-order expansion.} Computing $F_{t\omega}(S)$ for every set $S$ is not practical. We use
+\begin{equation}
+F_{t\omega}(S)\approx\sum_{m\in S}\sigma_{mt\omega}+\sum_{\{m,n\}\subseteq S}\eta_{mnt\omega},\qquad
+\begin{aligned}
+\sigma_{mt\omega}&=F_{t\omega}(\{m\}),\\
+\eta_{mnt\omega}&=F_{t\omega}(\{m,n\})-\sigma_{mt\omega}-\sigma_{nt\omega}.
+\end{aligned}
+\label{eq:mobius}
+\end{equation}
+We call $\sigma$ the \textbf{single cost} and $\eta$ the \textbf{interaction}. The formula is exact for $|S|\le2$. Only a set $\Lk$ of \textbf{linked pairs} of jobs needs $\eta$, namely pairs whose stations are close enough to share customers; for all other pairs we set $\eta=0$.
+
+In welfare $\Phi$, doing two jobs together always hurts at least as much as doing them separately. In money this need not hold: in \eqref{eq:money} the waiting and detour terms can fall when another closure is added, so $\eta$ can be negative.
+
+\section{The scheduling problem}\label{sec:milp}
+
+Let $\sh=\sum_\omega\pi_\omega\sigma_\omega$ and $\eh=\sum_\omega\pi_\omega\eta_\omega$. Since each job starts exactly once, every cost that depends on one job only is linear in $x$. If job $m$ starts in $\tau$, that cost is
+\begin{equation}
+\hat c_{m\tau}=C^M_{m\tau}+\sum_{t=\tau}^{\tau+L_m-1}\sh_{mt}
++\sum_{\omega}\pi_\omega C^F_{m\omega}\Big(\sum_{t<\tau+L_m}r^{\rm pre}_{mt\omega}+\sum_{t\ge\tau+L_m}r^{\rm post}_{mt\omega}\Big).
+\label{eq:lin}
+\end{equation}
+It contains the maintenance cost, the single service cost, and the failure risk before and after completion, as in the original paper. Let $y_{mnt}=z_{mt}z_{nt}$ indicate that two linked jobs overlap in $t$. All rules solve the same MILP with a different penalty $\gamma$:
+\begin{equation}
+\begin{aligned}
+\mathrm P(\gamma):\quad\min\ &\sum_{m\in\M}\sum_{\tau\in\T_m}\hat c_{m\tau}x_{m\tau}+\sum_{\{m,n\}\in\Lk}\sum_{t\in\T}\gamma_{mnt}\,y_{mnt}\\
+\text{s.t. }&x\in\X,\quad 0\le y_{mnt}\le1,\\
+&y_{mnt}\ge z_{mt}+z_{nt}-1\ \ (\gamma_{mnt}>0),\qquad y_{mnt}\le z_{mt},\ y_{mnt}\le z_{nt}\ \ (\gamma_{mnt}<0).
+\end{aligned}
+\label{eq:milp}
+\end{equation}
+For each sign of $\gamma$ the constraints shown suffice, since the objective pushes $y$ to $z_{mt}z_{nt}$. All constraints in \eqref{eq:feas} are linear in $x$.
+
+The cost is linear in $(x,y)$ and the schedule does not depend on $\omega$, so the cost tables can be averaged first and the schedule optimised afterwards. With service cost \eqref{eq:mobius}, minimising expected cost is exactly solving $\mathrm P(\eh)$. The number of variables does not depend on $|\Omega|$;
+scenarios remain only in the coverage constraint.
+
+Building tables from one average demand profile is not equivalent. For instance, excess demand obeys $\mathbb E[(D-K)_+]\ge(\mathbb E D-K)_+$: averaging first hides the periods in which stations are full.
+
+\textbf{The rules.} Let $\lh_{mn}=\frac1{|\T|}\sum_{t\in\T}\eh_{mnt}$ be the time average of the interaction of pair $\{m,n\}$, its \emph{level}.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}llY@{}}
+\toprule
+Rule & Penalty $\gamma_{mnt}$ & Relation to the original paper \\
+\midrule
+SEP & $0$ & its ``Independent'' policy \\
+NOOVL & $+\infty$, that is $z_{mt}+z_{nt}\le1$ & like its coverage constraint, but for each pair \\
+UNIF & the mean of $\lh$ over all linked pairs & --- \\
+PCONST & $\lh_{mn}$, the same for every $t$ & like its heuristic penalty, but computed from the model and constant in $t$ \\
+PAIR & $\eh_{mnt}$ & ``Network-aware'', with computed interactions \\
+HALF & $\tfrac12\eh_{mnt}$ & --- \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Example.} There are two linked pairs of jobs; all numbers are invented. Each job alone costs 10 in the morning and 13 in the evening. The two jobs of a pair affect each other, but the two pairs are far apart and do not; there are always enough crews.
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Interaction when overlapping & Morning & Evening & Level (average) \\
+\midrule
+Pair 1 (strong effect) & $+10$ & 0 & 5 \\
+Pair 2 (weak effect) & $+2$ & $+2$ & 2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The true cost of a pair is the cost of its two jobs alone, plus the interaction if they are done in the same slot:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Schedule of a pair & Pair 1 & Pair 2 \\
+\midrule
+Both in the morning & $10+10+10=30$ & $10+10+2=\mathbf{22}$ \\
+Both in the evening & $13+13+0=26$ & $13+13+2=28$ \\
+One in each slot (split) & $10+13=\mathbf{23}$ & $10+13=23$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+So pair 1 should be split, and pair 2 should overlap in the morning. Overlapping in the evening always costs more than splitting, and none of the rules below chooses it. The rules give the results below, where ``by the rule'' means the cost of the jobs alone plus the rule's own penalties:
+\begin{center}\small
+\begin{tabular}{@{}lccllrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Penalty (morning; evening)} & \multicolumn{2}{c}{Chosen schedule} & \multicolumn{2}{c}{Total cost} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Rule & Pair 1 & Pair 2 & Pair 1 & Pair 2 & by the rule & true \\
+\midrule
+SEP & 0; 0 & 0; 0 & both morning & both morning & 40 & 52 \\
+NOOVL & forbidden & forbidden & split & split & 46 & 46 \\
+UNIF & 3.5; 3.5 & 3.5; 3.5 & split & split & 46 & 46 \\
+PCONST & 5; 5 & 2; 2 & split & both morning & 45 & \textbf{45} \\
+PAIR & 10; 0 & 2; 2 & split & both morning & 45 & \textbf{45} \\
+HALF & 5; 0 & 1; 1 & split & both morning & 44 & \textbf{45} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item SEP believes that the total cost is only 40, so it overlaps both pairs, and actually pays 52.
+\item NOOVL splits both pairs, including pair 2, which should overlap. So does UNIF: its common number $(5+2)/2=3.5$ is larger than 3, the extra cost of splitting a pair, so it cannot tell the strong pair from the weak one.
+\item PCONST, PAIR and HALF all choose the right schedule. HALF computes 44, less than the true cost, and still chooses correctly. Here the interactions are taken as known exactly; in practice they are estimated from the past, and these three rules can give different schedules.
+\end{itemize}
+
+The rules form a ladder of information: nothing, which pairs are linked, one common number, one number per pair, $|\T|$ numbers per pair.
+
+\section{Two questions}\label{sec:theory}
+
+\subsection{When can coordination pay?}
+
+SEP ignores interactions, so it loses only where linked jobs overlap. When interactions are positive, coordination is worth something only if SEP would itself make linked jobs overlap. This is likely with many jobs relative to crew capacity, jobs close together, several crews, or tight windows.
+
+If the constraints prevent every linked pair from overlapping, the penalty term is zero for any $\gamma$. All six rules, SEP, NOOVL, UNIF, PCONST, PAIR and HALF, are then the same: they solve one problem, SEP's $\mathrm P(0)$. This happens when every linked pair falls into one of these cases:
+\begin{itemize}
+\item there are only enough people for one job at a time: a single crew ($B_t=1$), or 3 technicians when each job needs 2 ($a_m+a_n>B_t$);
+\item the time windows are disjoint: one job can only be done on Monday, the other only on Thursday;
+\item doing both at once would violate the minimum coverage of the area, or withdraw too much capacity if both jobs are at the same station ($\phi_m+\phi_n>1$).
+\end{itemize}
+
+The six rules are also the same when no pair of jobs is linked, for instance when the stations to be maintained are all far apart. Jobs can then still overlap, but there is no pair to penalise or forbid.
+
+As far as interactions are concerned, only errors on overlaps that might be chosen affect the schedule. A table can be wrong in many entries and still give a good schedule. Conversely, the optimiser tends to select exactly the overlaps whose cost is underestimated.
+
+\subsection{How much detail is worth having?}
+
+Split interactions into a \emph{level} (the time average) and a \emph{shape} (the deviation from the level, which sums to zero over $t$): $\eh_{mnt}=\lh_{mn}+\hat s_{mnt}$ is the estimate from training data, and $\eta_{mnt}=\ell_{mn}+s_{mnt}$ is the value when the schedule is carried out. PCONST uses only the level; PAIR uses level and shape.
+How far the learned shape can be trusted is measured by the regression slope
+\begin{equation}
+\beta=\frac{\sum_{\{m,n\}\in\Lk}\sum_t\hat s_{mnt}\,s_{mnt}}{\sum_{\{m,n\}\in\Lk}\sum_t\hat s_{mnt}^2}.
+\label{eq:beta}
+\end{equation}
+If $\beta=1$, the shape recurs at the size that was learned; if $\beta=0$, it is uninformative. In squared error, PAIR predicts better than PCONST if and only if $\beta>1/2$. Likewise, levels per pair predict better than one common level if and only if the slope of new levels on learned levels exceeds $1/2$. This is a criterion for
+prediction error; the rule that predicts better need not give the cheaper schedule.
+
+\textbf{Noise or drift?} Suppose the shape in each scenario is a fixed pattern plus independent noise, with correlation $\rho$ between two
+scenarios. Averaging $n$ scenarios gives an expected slope of about
+\begin{equation}
+\beta_{\rm stat}=\frac{\rho}{\rho+(1-\rho)/n}.
+\label{eq:stat}
+\end{equation}
+A measured $\beta$ well below $\beta_{\rm stat}$ means that the time pattern itself changes between training and use.
+
+\section{Experimental setup}\label{sec:setup}
+
+The UrbanEV data~\cite{urbanev}, the treatment of each zone as both a segment and a ``station'', the capacity $K_j$, the choice sets $A_i$, the utility parameters and the unit costs are all the same as in the original paper. The table lists only what differs.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l>{\hsize=.75\hsize}Y>{\hsize=1.25\hsize}Y@{}}
+\toprule
+ & Original paper & Here \\
+\midrule
+Horizon & 4 weeks & usually 1 week, split into 42 four-hour slots \\
+Four-hour jobs & 10 per week & 10--160, at most one per zone, drawn from the 220 zones with enough demand \\
+Crews $B$ & 2 & 2, 4 or 8 \\
+Capacity lost & full closure, $\phi_m=1$ & $\phi_m=\min(1,\bar K/K_{j(m)})$, with $\bar K=139.5$ kWh/h the median of $K_j$ over the 220 zones \\
+Demand for planning & one average profile & 19 past weeks, equal weights \\
+Overload & penalty of 1 RMB per kWh above capacity & capacity is a hard limit; waiting has weight $\kappa=1$ \\
+Failure risk & yes & none ($C^F=0$); only a lateness cost $\delta$ per week, $C^M_{mt}=\delta(t-1)/42$, when choosing crews \\
+Solution method & rolling search & problem \eqref{eq:milp} with Gurobi, gap $10^{-4}$, 60 s limit \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Because of these differences, only the qualitative pattern of the two studies should be compared, not the percentages.
+
+\textbf{Why failure risk is left out.} Failure risk is a cost of each job on its own: it sits in $\hat c_{m\tau}$ in \eqref{eq:lin} and does not change the interactions $\eta$ between jobs. The experiments aim to measure the benefit of coordinating closures, so we set $C^F=0$ and the savings come only from service costs. In addition, UrbanEV has no failure history; the original paper had to simulate health scores and assume a cost per failure. Section~\ref{sec:limits} discusses what this choice may hide.
+
+\textbf{Linked pairs.} Zones $j,l$ are in $\Lk$ if $j\in A_l$, $l\in A_j$ or $A_j\cap A_l\neq\emptyset$; there are 1,238 such pairs. NOOVL is implemented as a penalty of $10^4$ RMB per overlapping pair, so a solution always exists.
+
+\textbf{Evaluation.} A rule sees only earlier weeks. Its schedule is simulated in full on a later week, without expansion \eqref{eq:mobius}. ``Saving'' is the percentage reduction in simulated cost relative to SEP. \emph{Clustered} jobs are the zones nearest a random centre; \emph{dispersed} jobs are zones drawn at random.
+
+\section{Results}\label{sec:results}
+
+Unless stated otherwise, the numbers below are percentage cost savings relative to SEP.
+
+\textbf{1. The model is accurate enough to compare the rules.} The second-order expansion \eqref{eq:mobius} differs from the full simulation by 0.7\% on average. Interactions can be very large: for two zones 0.95 km apart, closing both at once costs 1,766 RMB, while the two separate costs add up to 964 RMB (Tuesday 8--12h, average of 19 weeks).
+Building the cost tables from 19 real weeks instead of one average week also matters a lot: it cuts the February cost of SEP and PAIR by 31--84\%, because an average week hides the times when stations are full.
+
+\textbf{2. Coordination pays when jobs are numerous or clustered and there are several crews.} The table compares PAIR with SEP in February 2023, with 20 job lists per cell (ns: not significant at 5\%):
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Jobs & 10 & 20 & 40 & 80 & 160 \\
+\midrule
+clustered, $B=2$ & $-0.4$ (ns) & 5.1 & 0.2 (ns) & -- & -- \\
+clustered, $B=4$ & 1.7 (ns) & 9.6 & 8.7 & 6.6 & -- \\
+clustered, $B=8$ & 3.5 & 11.3 & 7.5 (ns) & 9.2 & 9.7 \\
+dispersed, $B=8$ & 0.2 (ns) & 3.1 (ns) & 3.0 & 4.7 & 8.2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pattern agrees with the original paper (6.9\% for clustered jobs, 1.0\% for dispersed ones) and adds one point: with enough jobs, dispersed lists benefit too. PAIR needs a lot of data: trained on 3 weeks or fewer it is worse than SEP, and only from 12 weeks on does it save more than 6\%.
+
+\textbf{3. One number per pair is enough.} The first column covers 17 test weeks; the other two cover 7 settings of customer behaviour and demand level:
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+ & & Over time & \multicolumn{2}{c}{Over 7 settings} \\
+\cmidrule(lr){3-3}\cmidrule(l){4-5}
+Rule & Information per pair & saving & mean & worst \\
+\midrule
+NOOVL & linked or not & 7.9 & 4.9 & $-3.5$ \\
+UNIF & one common number & 8.8 & -- & -- \\
+PCONST & 1 number & \textbf{10.5} & \textbf{8.9} & \textbf{2.2} \\
+PAIR & 42 numbers & 8.5 & 4.8 & $0.0$ \\
+HALF & 42 numbers, halved & 9.9 & 5.6 & 0.3 \\
+\bottomrule
+\end{tabular}
+\end{center}
+PAIR is more detailed but not better. A plausible reason is that the pattern over the hours changes between training and use: in the base setting $\beta=0.46$, below the threshold $1/2$, whereas with noise alone it would be $\beta_{\rm stat}=0.68$. Two cautions apply. Over time, PCONST's lead over HALF is not statistically
+significant ($p=0.16$). Also, part of PCONST's advantage comes from pairs with a negative level, which the equivalent-waiting term creates: if those levels are set to zero, the mean saving over the 7 settings falls from 8.9\% to 5.7\%.
+
+\textbf{4. The exception: when the network is nearly full, forbid overlaps.} With 15\% more demand, NOOVL saves 14.4\% and PCONST only 9.3\%; with 20\% more, 14.3\% against 5.0\%. The reason is that some pairs have a negative level but large positive interactions at peak hours, so PCONST wrongly rewards very expensive overlaps. Proposed rule: use PCONST, and switch to NOOVL
+when more than about 24\% of zone-hours in the training weeks are at capacity. This saves 10.3\% on average over ten settings, against 8.8\% for PCONST alone. (At these two high demand levels, 75 of 560 PCONST problems were not solved within 60 s; on those solved to optimality the conclusion is the same.)
+
+\textbf{5. Choosing crews.} The operator can also choose the number of crews $B$ and of campaign weeks $N$ to minimise crew cost plus schedule cost. With 80 clustered jobs and a lateness cost, SEP hires too many crews, because it does not see the overlaps they create; the coordinated rules cut total cost by 6--13\%. Without a lateness cost
+they do not beat SEP.
+
+\section{Limits and next steps}\label{sec:limits}
+
+\begin{itemize}
+\item \textbf{The experiments are narrower than the theory.} Model \eqref{eq:milp} allows different job lengths, windows, coverage and failure risk, but the code so far runs only jobs of equal length, with no individual windows, no coverage constraint and no failure risk.
+\item \textbf{Failure risk has not been run.} It does not change the interactions, but it can change the schedule and the savings, in two directions. If many high-risk jobs are pushed to the start of the horizon, they overlap more easily and coordination may pay more. If the risk is so large that every job must be done at once, there is almost no room to move jobs and coordination may pay less. The lateness cost $\delta$ is no substitute, because it is the same for every job while failure risk differs by station. The next step is to reuse the health simulation of the original paper and compare the rules again at several risk levels.
+\item \textbf{Behaviour is assumed.} The choice parameters come from the original paper and are not estimated. Depending on them and on the demand level, PCONST saves between 2\% and 17\%. The home preference $b_{ii}$ was never varied.
+\item \textbf{The waiting term is an equivalent.} The data contain no waiting times, so $\bar w_j=0$ and $q_j$ is only an equivalent waiting. The cost term $\kappa q_jE_j$, and the negative interactions it creates, depend on this reading.
+\item \textbf{One city, invented job lists.} The 24\% threshold may not transfer.
+\item \textbf{Open question.} We know the sign of welfare interactions, but have no matching condition for money interactions, nor a bound on the third-order terms dropped in \eqref{eq:mobius}.
+\end{itemize}
+
+\section*{Appendix. Symbols and files}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+Symbol & Meaning & Name in code \\
+\midrule
+$x_{mt}$, $B_t$, $\pi_\omega$ & start decision, crews, scenario probability & \texttt{x}, \texttt{B}, \texttt{weights} \\
+$K_j$, $\phi_mK_{j(m)}$ & station capacity; amount a job removes & \texttt{capacity}, \texttt{Q\_z} \\
+$q_j$ & equivalent waiting (shadow price of capacity) & \texttt{wait} $=$ \texttt{mu}$/2$ \\
+$\Phi$ & welfare & \texttt{W}$/2$ \\
+$\sigma_{mt\omega}$, $\eta_{mnt\omega}$ & single cost, interaction & \texttt{d}, \texttt{I} \\
+$\Lk$ & linked pairs & \texttt{keys} \\
+$\gamma_{mnt}$, $\lh_{mn}$ & overlap penalty, level & \texttt{penalties}, \texttt{means} \\
+$N$, $\delta$ & campaign weeks, lateness cost & \texttt{W} (in scheduling), \texttt{delta} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Yl@{}}
+\toprule
+Content & File in \texttt{EV\_maintenance\_Campaign/} \\
+\midrule
+Equilibrium \eqref{eq:dual} and cost \eqref{eq:money} & \texttt{oracle\_v2.py} \\
+Past weeks and tables \eqref{eq:mobius} & \texttt{scenarios.py}, \texttt{tables\_v2.py}, \texttt{tables\_saa.py} \\
+MILP \eqref{eq:milp} and rules & \texttt{solve.py}, \texttt{run\_v2.py}, \texttt{pconst\_common.py}, \texttt{spread.py} \\
+February study; learning curve & \texttt{run\_saa.py}; \texttt{robust\_saa.py} \\
+17 test weeks & \texttt{rolling.py}, \texttt{spread.py} \\
+Behaviour and load settings & \texttt{sensitivity.py}, \texttt{sens\_pconst.py} \\
+Slopes \eqref{eq:beta}; switching rule & \texttt{analyze\_bias\_variance.py}; \texttt{analyze\_saturation.py} \\
+Crews and campaign length & \texttt{tactical\_saa.py}, \texttt{tactical\_pconst.py} \\
+Sign check & \texttt{check\_interaction\_sign.py} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{thebibliography}{9}
+\bibitem{soict} S. Pham and T. A. Ta. Network-aware maintenance scheduling for urban electric-vehicle charging networks.
+SOICT paper; source in \texttt{Original/}.
+\bibitem{urbanev} UrbanEV data set, Shenzhen, September 2022 to February 2023. Full reference in the SOICT paper; files and licence in
+\texttt{Original/data/UrbanEV/}.
+\end{thebibliography}
+
+\end{document}

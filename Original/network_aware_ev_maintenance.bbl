@@ -1,0 +1,74 @@
+\begin{thebibliography}{10}
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\urlprefix}{URL }
+\providecommand{\doi}[1]{https://doi.org/#1}
+
+\bibitem{alaswad2017review}
+Alaswad, S., Xiang, Y.: A review on condition-based maintenance optimization
+  models for stochastically deteriorating system. Reliability Engineering \&
+  System Safety  \textbf{157},  54--63 (2017). \doi{10.1016/j.ress.2016.08.009}
+
+\bibitem{dekker1996maintenance}
+Dekker, R.: Applications of maintenance optimization models: A review and
+  analysis. Reliability Engineering \& System Safety  \textbf{51}(3),  229--240
+  (1996). \doi{10.1016/0951-8320(95)00076-3}
+
+\bibitem{fitouhi2012integrating}
+Fitouhi, M.C., Nourelfath, M.: Integrating noncyclical preventive maintenance
+  scheduling and production planning for a single machine. International
+  Journal of Production Economics  \textbf{136}(2),  344--351 (2012).
+  \doi{10.1016/j.ijpe.2011.12.021}
+
+\bibitem{gamage2024methodology}
+Gamage, T., Jenn, A., Tal, G.: Novel methodology to measure the reliability of
+  public {DC} fast charging stations. Transportation Research Record  (2024).
+  \doi{10.1177/03611981241244798}
+
+\bibitem{izquierdo2022thermal}
+Izquierdo~G\'omez, P., Barragan~Moreno, A., Lin, J., Dragi\v{c}evi\'c, T.:
+  Data-driven thermal modelling for anomaly detection in electric vehicle
+  charging stations. In: 2022 IEEE Transportation Electrification Conference \&
+  Expo. pp. 1005--1010 (2022). \doi{10.1109/ITEC53557.2022.9813767}
+
+\bibitem{kazemtarghi2024pricing}
+Kazemtarghi, A., Mallik, A., Chen, Y.: Dynamic pricing strategy for electric
+  vehicle charging stations to distribute the congestion and maximize the
+  revenue. International Journal of Electrical Power \& Energy Systems
+  \textbf{158},  109946 (2024). \doi{10.1016/j.ijepes.2024.109946}
+
+\bibitem{kuang2024piast}
+Kuang, H., Qu, H., Deng, K., Li, J.: A physics-informed graph learning approach
+  for citywide electric vehicle charging demand prediction and pricing. Applied
+  Energy  \textbf{363},  123059 (2024). \doi{10.1016/j.apenergy.2024.123059}
+
+\bibitem{lamontagne2023choice}
+Lamontagne, S., Carvalho, M., Frejinger, E., Gendron, B., Anjos, M.F., Atallah,
+  R.: Optimising electric vehicle charging station placement using advanced
+  discrete choice models. INFORMS Journal on Computing  \textbf{35}(5),
+  1195--1213 (2023). \doi{10.1287/ijoc.2022.0185}
+
+\bibitem{li2025urbanev}
+Li, H., Qu, H., Tan, X., You, L., Zhu, R., Fan, W.: {UrbanEV}: An open
+  benchmark dataset for urban electric vehicle charging demand prediction.
+  Scientific Data  \textbf{12}, ~523 (2025). \doi{10.1038/s41597-025-04874-4}
+
+\bibitem{nie2023recommendation}
+Nie, J., Xia, S., Liu, Y., Ding, S., Hu, L., Zhao, M., Fan, Y., Abdel-Aty, M.,
+  Preindl, M., Jiang, X.: A data-driven and human-centric {EV} charging
+  recommendation system at city-scale. In: Proceedings of the 14th ACM
+  International Conference on Future Energy Systems. pp. 427--438 (2023).
+  \doi{10.1145/3575813.3597350}
+
+\bibitem{qu2024pag}
+Qu, H., Kuang, H., Wang, Q., Li, J., You, L.: A physics-informed and
+  attention-based graph learning approach for regional electric vehicle
+  charging demand prediction. IEEE Transactions on Intelligent Transportation
+  Systems  \textbf{25}(10),  14284--14297 (2024).
+  \doi{10.1109/TITS.2024.3401850}
+
+\bibitem{rempel2024reliability}
+Rempel, D., Cullen, C., Bryan, M.M., Cezar, G.V.: Reliability of open public
+  electric vehicle direct current fast chargers. Human Factors  \textbf{66}(11)
+  (2024). \doi{10.1177/00187208231215242}
+
+\end{thebibliography}
